@@ -1,0 +1,62 @@
+name: Build APK from ZIP
+
+# Use this when the repository contains only MAYA_AI_Android_Project.zip at its root.
+# Save this file in the repo as: .github/workflows/build-from-zip.yml
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP=$(ls ./*.zip | head -n 1)
+          echo "Using $ZIP"
+          mkdir -p work
+          unzip -q "$ZIP" -d work
+          test -f work/MAYA-AI/settings.gradle.kts
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          build-root-directory: work/MAYA-AI
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Unit tests
+        working-directory: work/MAYA-AI
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Build debug APK
+        working-directory: work/MAYA-AI
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: maya-ai-debug-apk
+          path: work/MAYA-AI/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            work/MAYA-AI/app/build/reports
+            work/MAYA-AI/app/build/test-results
